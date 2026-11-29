@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { categoryKey, usePlannerScope } from '@/lib/planner-scope'
 import { addDays, fmtDay, MARKETS, money, money2, monthEnd, ms, pct, ratio, times, today, type Funnel as FunnelData, type Provider } from '@/lib/data'
 
 const PRESETS: [string, string][] = [['4w', 'Last 4 weeks'], ['month', 'This month'], ['lastmonth', 'Last month'], ['90d', 'Last 90 days'], ['ytd', 'Year to date']]
@@ -52,9 +53,12 @@ function Kpi({ label, value, sub, values, color }: { label: string; value: strin
 
 export function FunnelPage({ provider, dark }: { provider: Provider; dark: boolean }) {
   const [preset, setPreset] = useState('4w')
-  const [[from, to], setRange] = useState<[string, string]>(presetRange('4w'))
+  const { scope, change } = usePlannerScope()
+  const [from, to] = scope.range ?? presetRange('4w')
+  const setRange = (range: [string, string]) => change({ range })
   const [gran, setGran] = useState<'day' | 'week' | 'month'>('day')
-  const [market, setMarket] = useState('')
+  const { market, category } = scope
+  const setMarket = (value: string) => change({ market: value })
   const [data, setData] = useState<FunnelData | null>(null)
   const [loadedRange, setLoadedRange] = useState('')
   const requestRange = from + '/' + to
@@ -107,6 +111,7 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
     const cat: Record<string, { market: string; category: string; spend: number; nw: number; ret: number }> = {}
     for (const r of data.category) {
       if (market && r.market !== market) continue
+      if (category && categoryKey(r.category) !== category) continue
       const o = (cat[r.market + '|' + r.category] ||= { market: r.market, category: r.category, spend: 0, nw: 0, ret: 0 })
       o.spend += N(r.meta_spend) + N(r.google_spend) + N(r.applovin_spend); o.nw += N(r.new_sales); o.ret += N(r.returning_sales)
     }
@@ -120,9 +125,9 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
     }
     const line = (f: (o: Tot) => number) => days.map((d) => f(byDay[d]))
     return { rows, tot, byM, markets, trend, cats, costs: Object.entries(costs).sort((a, b) => b[1] - a[1]), sheetTotal, line }
-  }, [data, market, gran, from, to])
+  }, [data, market, category, gran, from, to])
 
-  const pick = (m: string) => setMarket((cur) => (cur === m ? '' : m))
+  const pick = (m: string) => setMarket(market === m ? '' : m)
 
   const firstAvailable = data?.meta.min
   const lastAvailable = data?.meta.max
@@ -134,7 +139,7 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
       <div className="flex flex-wrap items-center gap-2">
       <div className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {PRESETS.map(([k, label]) => (
-          <Button key={k} size="sm" variant={preset === k ? 'default' : 'ghost'} onClick={() => { setPreset(k); setRange(presetRange(k)) }}>{label}</Button>
+          <Button key={k} size="sm" variant={preset === k && presetRange(k).join('/') === requestRange ? 'default' : 'ghost'} onClick={() => { setPreset(k); setRange(presetRange(k)) }}>{label}</Button>
         ))}
       </div>
       <Input type="date" aria-label="From" className="w-auto" value={from} onChange={(e) => { if (e.target.value && e.target.value <= to) { setPreset(''); setRange([e.target.value, to]) } }} />
@@ -165,6 +170,7 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
           : <><Badge className="mr-2">Real data</Badge>From the client’s Daily Funnel Sheet{when ? `, copied ${when}` : ''}. Figures run to {data.meta.max ? fmtDay(String(data.meta.max), true) : '–'}. A copy, refreshed on a schedule. Sales include VAT; net revenue excludes it.</>}
       </p>
 
+      {category && <p className="text-sm text-muted-foreground">The product filter applies to the category section. The main funnel and margin totals cover all products in the selected market.</p>}
       {!v.rows.length ? <Card><CardContent className="text-sm text-muted-foreground">No funnel figures for this period{market ? ' and market' : ''}.</CardContent></Card> : <>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Kpi label="Shopify sales" value={money(tot.sales)} sub="inc. VAT" values={v.line((o) => o.sales)} color="#3b6fd8" />

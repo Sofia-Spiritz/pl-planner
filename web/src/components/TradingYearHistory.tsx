@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
 import { EChartsComposedChart as Chart } from '@/components/evilcharts/charts/echarts-composed-chart'
-import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
+import { DateRangeSlider } from '@/components/DateRangeSlider'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { money, money2, sb } from '@/lib/data'
+import { includesMonth, marketKey, monthSelection, usePlannerScope } from '@/lib/planner-scope'
+import { money, money2, monthEnd, sb } from '@/lib/data'
 import { readProfitEvidence } from '@/lib/profit-evidence'
 import { LOCAL_YEAR_HISTORY } from '@/lib/reconciliation-reports'
 
@@ -46,9 +47,8 @@ async function readHistory(mode: 'demo' | 'live', signal: AbortSignal): Promise<
 
 export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
   const [result, setResult] = useState<{ history?: History; error?: string }>()
-  const [market, setMarket] = useState('All markets')
-  const [segment, setSegment] = useState('All products')
-  const [range, setRange] = useState<DateRange>()
+  const { scope, change } = usePlannerScope()
+  const { range } = scope
   const [selectedMonth, setSelectedMonth] = useState<string>()
   const reducedMotion = useReducedMotion()
   const canRead = mode === 'live' || LOCAL_YEAR_HISTORY
@@ -72,17 +72,17 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
 
   const { monthly, dailyThrough, exportedAt } = result.history
   const dates = [...new Set(monthly.map(row => row.month))].sort()
-  const markets = [...new Set(monthly.map(row => row.market))]
-  const marketRows = monthly.filter(row => row.market === market)
-  const segments = [...new Set(marketRows.map(row => row.segment))]
-  const activeSegment = segments.includes(segment) ? segment : segments[0]
-  const rows = marketRows.filter(row => row.segment === activeSegment && includesDay(range, row.month)).sort((a, b) => a.month.localeCompare(b.month))
+  const market = scope.market
+  const marketRows = monthly.filter(row => marketKey(row.market) === market)
+  const activeSegment = scope.category || 'All products'
+  const rows = marketRows.filter(row => row.segment.toLowerCase() === activeSegment.toLowerCase() && includesMonth(range, row.month))
+    .sort((a, b) => a.month.localeCompare(b.month))
   const chartData = rows.map(row => ({ ...row, label: formatMonth(row.month) }))
-  const monthRows = monthly.filter(row => row.month === selectedMonth)
-  const focusedRows = market === 'All markets'
-    ? monthRows.filter(row => row.market !== 'All markets' && row.segment === activeSegment)
-    : monthRows.filter(row => row.market === market && (activeSegment === 'All products' ? row.segment !== 'All products' : row.segment === activeSegment))
-  const detail = focusedRows.length ? focusedRows : monthRows.filter(row => row.market === market && row.segment === activeSegment)
+  const monthRows = monthly.filter(row => row.month === selectedMonth && includesMonth(range, row.month))
+  const focusedRows = !market
+    ? monthRows.filter(row => marketKey(row.market) !== '' && row.segment.toLowerCase() === activeSegment.toLowerCase())
+    : monthRows.filter(row => marketKey(row.market) === market && (activeSegment === 'All products' ? row.segment !== 'All products' : row.segment.toLowerCase() === activeSegment.toLowerCase()))
+  const detail = focusedRows.length ? focusedRows : monthRows.filter(row => marketKey(row.market) === market && row.segment.toLowerCase() === activeSegment.toLowerCase())
   const coverage = rows.length ? formatMonth(rows[0].month) + ' – ' + formatMonth(rows.at(-1).month) : 'No covered months'
 
   return (
@@ -97,19 +97,9 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
-        <DateRangeSlider label="Trading months" dates={dates} range={range} format={formatMonth} onChange={setRange} />
-        <div className="flex flex-wrap gap-3">
-          <label className="grid gap-1 text-sm">Trading market
-            <select className="h-8 rounded-lg border bg-background px-2" value={market} onChange={event => setMarket(event.target.value)}>
-              {markets.map(value => <option key={value}>{value}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">Product segment
-            <select className="h-8 rounded-lg border bg-background px-2" value={activeSegment} onChange={event => setSegment(event.target.value)}>
-              {segments.map(value => <option key={value}>{value}</option>)}
-            </select>
-          </label>
-        </div>
+        <DateRangeSlider label="Trading months" dates={dates} range={monthSelection(range)} format={formatMonth}
+          onChange={([start, end]) => change({ range: [start, monthEnd(end)] })} />
+        {range && <p className="text-xs text-muted-foreground">This view includes full available monthly totals for months in the selected dates.</p>}
         {!!chartData.length && <p className="text-xs text-muted-foreground">Select a chart point or a month in the table to see the underlying market and product rows.</p>}
         {!!chartData.length && <div role="group" aria-label="Year-to-date trading chart">
           <Chart key={market + '/' + activeSegment} data={chartData} config={SERIES} xDataKey="label" className="h-[360px] w-full" animation={!reducedMotion}
@@ -137,7 +127,7 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
           <DialogContent className="max-h-[85dvh] overflow-auto sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>{selectedMonth ? formatMonth(selectedMonth) + ' breakdown' : 'Monthly breakdown'}</DialogTitle>
-              <DialogDescription>Daily Funnel Sheet · {market} · {activeSegment}. These are monthly figures.</DialogDescription>
+              <DialogDescription>Daily Funnel Sheet · {market || 'All markets'} · {activeSegment}. These are monthly figures.</DialogDescription>
             </DialogHeader>
             <Table>
               <TableHeader><TableRow><TableHead>Market</TableHead><TableHead>Product segment</TableHead>

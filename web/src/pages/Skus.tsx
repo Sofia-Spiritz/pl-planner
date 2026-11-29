@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { categoryKey, usePlannerScope } from '@/lib/planner-scope'
 import { fmtDay, MARKETS, money, pct, type Provider, type SkuPl, type SkuRow } from '@/lib/data'
 
 const FIELDS = ['units', 'gross_sales', 'discounts', 'net_sales', 'shipping_income', 'product_cost', 'duty_freight', 'pick_pack', 'postage', 'payment_fees', 'ad_spend'] as const
@@ -59,11 +60,15 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: s
 
 export function SkusPage({ provider }: { provider: Provider }) {
   const [data, setData] = useState<SkuPl | null>(null)
-  const [selected, setSelected] = useState<string>()
+  const { scope, change } = usePlannerScope()
   const [periods, setPeriods] = useState<SkuPl['periods']>([])
+  const range = scope.range
+  const selected = range && periods.filter(period => period.from <= range[1] && period.to >= range[0])
+    .sort((a, b) => b.from.localeCompare(a.from))[0]?.from
   const [request, setRequest] = useState<{ from?: string }>()
   const loading = !request || request.from !== selected
-  const [market, setMarket] = useState('')
+  const { market, category } = scope
+  const setMarket = (value: string) => change({ market: value })
   const [coll, setColl] = useState('')
   const [find, setFind] = useState('')
   const [sort, setSort] = useState<[SortKey, 1 | -1]>(['revenue', -1])
@@ -93,7 +98,8 @@ export function SkusPage({ provider }: { provider: Provider }) {
     const total = zero()
     const q = find.trim().toLowerCase()
     for (const r of inMarket) {
-      if (coll && r.collection !== coll) continue
+      if (category && categoryKey(r.collection) !== category) continue
+      if (!category && coll && r.collection !== coll) continue
       if (q && !(r.sku + ' ' + r.title).toLowerCase().includes(q)) continue
       const l = (lines[r.sku] ||= { ...zero(), key: r.sku, sku: r.sku, title: r.title, collection: r.collection, is_gift: r.is_gift, markets: {} })
       add(l, r); add((l.markets[r.market] ||= zero()), r); add(total, r)
@@ -105,16 +111,19 @@ export function SkusPage({ provider }: { provider: Provider }) {
     })
     const maxColl = Math.max(1, ...collections.map((c) => Math.max(revenue(byColl[c]), Math.abs(profit(byColl[c])))))
     return { markets, collections, byColl, list, total, maxColl }
-  }, [data, market, coll, find, sort])
+  }, [data, market, category, coll, find, sort])
 
   const dates = [...new Set(periods.map(period => period.from))].sort()
   const periodSlider = <DateRangeSlider label="SKU profit periods" dates={dates} range={selected ? [selected, selected] : undefined}
-    single onChange={([start]) => setSelected(start)} format={start => {
+    single onChange={([start]) => {
+      const period = periods.find(item => item.from === start)
+      if (period) change({ range: [period.from, period.to] })
+    }} format={start => {
       const period = periods.find(item => item.from === start)
       return period ? fmtDay(start) + ' – ' + fmtDay(period.to, true) : fmtDay(start, true)
     }} />
   if (loading) return <div className="space-y-4">{periodSlider}<div className="grid h-64 place-items-center"><Ring size={28} /></div></div>
-  if (!data?.period || !v) return <div className="space-y-4">{periodSlider}<Card><CardContent className="text-sm text-muted-foreground">No SKU profit figures are available for this period.</CardContent></Card></div>
+  if (!data?.period || !v || (scope.range && !selected)) return <div className="space-y-4">{periodSlider}<Card><CardContent className="text-sm text-muted-foreground">No SKU profit figures are available for this period.</CardContent></Card></div>
 
   const p = data.period, t = v.total, rev = revenue(t)
   const notes = p.notes || {}
@@ -129,7 +138,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
           {p.sample
             ? <><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Sample data</Badge>Invented products and figures for the demo. Signed in, this page shows the real week.</>
             : <><Badge className="mr-2">Real revenue</Badge><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Estimated costs</Badge>
-              Week of {fmtDay(p.from)} to {fmtDay(p.to, true)}. Shopify recorded the sales. This model estimates costs and allocates market ad spend by revenue share. Gift and missing unit costs may make the result too high. <a href="#evidence" className="font-medium text-primary underline">Open source evidence</a>.</>}
+              Whole estimate period from {fmtDay(p.from)} to {fmtDay(p.to, true)}. Shopify recorded the sales. This model estimates costs and allocates market ad spend by revenue share. Gift and missing unit costs may make the result too high. <a href="#evidence" className="font-medium text-primary underline">Open source evidence</a>.</>}
         </CardContent>
       </Card>
 
@@ -155,7 +164,11 @@ export function SkusPage({ provider }: { provider: Provider }) {
           {v.collections.map((c) => {
             const s = v.byColl[c], r = revenue(s), pr = profit(s)
             return (
-              <button key={c} type="button" onClick={() => setColl(coll === c ? '' : c)}
+              <button key={c} type="button" onClick={() => {
+                const group = categoryKey(c)
+                if (group) { change({ category: category === group ? '' : group }); setColl('') }
+                else { change({ category: '' }); setColl(coll === c ? '' : c) }
+              }}
                 className={'grid w-full grid-cols-[minmax(5rem,1fr)_1fr_minmax(6rem,auto)] sm:grid-cols-[9rem_1fr_13rem] items-center gap-3 rounded-md px-2 py-1 text-left text-sm hover:bg-muted ' + (coll === c ? 'bg-muted' : '')}>
                 <span className="font-medium">{c}</span>
                 <span className="space-y-1">
@@ -168,7 +181,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
               </button>
             )
           })}
-          {coll && <Button size="sm" variant="outline" onClick={() => setColl('')}>Show all groups</Button>}
+          {!category && coll && <Button size="sm" variant="outline" onClick={() => setColl('')}>Show all groups</Button>}
         </CardContent>
       </Card>
 

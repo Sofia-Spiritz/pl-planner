@@ -7,6 +7,7 @@ import { TradingYearHistory } from '@/components/TradingYearHistory'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { usePlannerScope } from '@/lib/planner-scope'
 import { money2 } from '@/lib/data'
 import { LOCAL_YEAR_HISTORY, readReports, REPORT_FEED_ENABLED, REPORTS, sampleReports, type ReportKey } from '@/lib/reconciliation-reports'
 import { compareOrders, COSTS, groupOrders, mixedBaskets, SALES, type Dataset, type Metric } from '@/lib/reconciliation'
@@ -112,8 +113,10 @@ function Comparisons({ engine, reference, referenceLabel, options, ready }: {
 export function ReconciliationPage({ mode }: { mode: 'demo' | 'live' }) {
   const [view, setView] = useState(LOCAL_YEAR_HISTORY || (mode === 'live' && !REPORT_FEED_ENABLED) ? 'year' : 'overview')
   const [drill, setDrill] = useState<ShopifyDrill>()
-  const [from, setFrom] = useState('2026-11-16')
-  const [to, setTo] = useState('2026-11-22')
+  const { scope, change } = usePlannerScope()
+  const [from, to] = scope.range ?? ['2026-11-16', '2026-11-22']
+  const setFrom = (start: string) => { if (start) change({ range: [start, start > to ? start : to] }) }
+  const setTo = (end: string) => { if (end) change({ range: [end < from ? end : from, end] }) }
   const [refresh, setRefresh] = useState(0)
   const [liveRead, setLiveRead] = useState<{ key: string; bundle?: Bundle; error?: string }>()
   const valid = Boolean(from && to && from <= to)
@@ -147,7 +150,7 @@ export function ReconciliationPage({ mode }: { mode: 'demo' | 'live' }) {
     <div className="mx-auto max-w-7xl space-y-4">
       {view !== 'year' && <DateRangeSlider label="Reconciliation dates" range={valid ? [from, to] : undefined}
         dates={daysBetween(valid && from < '2026-11-16' ? from : '2026-11-16', valid && to > '2026-11-22' ? to : '2026-11-22')}
-        onChange={([start, end]) => { setFrom(start); setTo(end) }} />}
+        onChange={range => change({ range })} />}
       {view !== 'year' && <div className="flex flex-wrap items-end justify-between gap-4">
         <p className="text-sm text-muted-foreground">{mode === 'demo' ? 'Sample reports · invented figures' : 'Shopify and engine reconciliation feeds'}</p>
         <div className="flex flex-wrap gap-3">
@@ -156,11 +159,12 @@ export function ReconciliationPage({ mode }: { mode: 'demo' | 'live' }) {
           {mode === 'live' && REPORT_FEED_ENABLED && <Button className="self-end" variant="outline" size="sm" disabled={!valid || !current} onClick={() => setRefresh(value => value + 1)}>Refresh</Button>}
         </div>
       </div>}
+      {view !== 'year' && (scope.market || scope.category) && <p className="text-sm text-muted-foreground">Market and product filters apply to Year to date. The order checks use all orders in the selected dates.</p>}
       {view !== 'year' && !valid && <p role="alert" className="text-sm text-destructive">Choose a start and end day in chronological order.</p>}
       {view !== 'year' && mode === 'demo' && valid && !bundle?.reports.shopifyDaily?.rows.length && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <p role="status" className="text-muted-foreground">The demo contains orders on 18–19 November 2026.</p>
-          <Button variant="outline" size="sm" onClick={() => { setFrom('2026-11-16'); setTo('2026-11-22') }}>Show demo week</Button>
+          <Button variant="outline" size="sm" onClick={() => change({ range: ['2026-11-16', '2026-11-22'] })}>Show demo week</Button>
         </div>
       )}
       {view !== 'year' && mode === 'live' && !REPORT_FEED_ENABLED && <p role="status" className="text-sm text-muted-foreground">Automatic feeds are pending configuration.</p>}

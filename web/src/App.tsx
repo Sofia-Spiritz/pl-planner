@@ -7,6 +7,8 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu,
   SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
 } from '@/components/ui/sidebar'
+import { PlannerScopeBar } from '@/components/PlannerScopeBar'
+import { defaultScope, PlannerScope, type Scope } from '@/lib/planner-scope'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Toaster } from '@/components/ui/sonner'
@@ -41,6 +43,8 @@ function readTheme() {
 
 export default function App() {
   const [provider, setProvider] = useState<Provider | null>(null)
+  const [scope, setScope] = useState<Scope>(defaultScope)
+  const change = useCallback((next: Partial<Scope>) => setScope(previous => ({ ...previous, ...next })), [])
   const [checking, setChecking] = useState(true)
   const [page, setPage] = useState<Page>(pageFromHash)
   const [dark, setDark] = useState(readTheme)
@@ -68,6 +72,7 @@ export default function App() {
   async function leave() {
     if (provider?.mode === 'live') await sb.auth.signOut()
     setProvider(null)
+    setScope(defaultScope)
     toast(provider?.mode === 'live' ? 'Signed out' : 'Left the demo')
   }
 
@@ -85,6 +90,7 @@ export default function App() {
   else {
     const current = PAGES.find((p) => p.id === page)!
     body = (
+      <PlannerScope.Provider value={{ scope, change }}>
       <SidebarProvider>
         <Sidebar collapsible="icon">
           <SidebarHeader className="px-4 py-4 group-data-[collapsible=icon]:px-2">
@@ -128,6 +134,7 @@ export default function App() {
             {provider.mode === 'demo' && page !== 'reconciliation' && <Badge variant="secondary" className="ml-auto bg-amber-100 text-amber-800">Demo · sample data</Badge>}
           </header>
           <div className="min-w-0 p-4 md:p-6">
+            {page !== 'sheets' && page !== 'notes' && (provider.mode === 'live' || page !== 'evidence') && <PlannerScopeBar />}
             {page === 'sheets' && <SheetsPage provider={provider} />}
             {page === 'funnel' && <FunnelPage provider={provider} dark={dark} />}
             {page === 'skus' && <SkusPage provider={provider} />}
@@ -137,6 +144,7 @@ export default function App() {
           </div>
         </SidebarInset>
       </SidebarProvider>
+      </PlannerScope.Provider>
     )
   }
 

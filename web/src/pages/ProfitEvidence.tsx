@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { fmtDay, money2 } from '@/lib/data'
+import { categoryKey, includesMonth, marketKey, monthSelection, usePlannerScope } from '@/lib/planner-scope'
+import { fmtDay, money2, monthEnd } from '@/lib/data'
 import { readProfitEvidence, type MailReport, type ProfitEvidence, type WeekSale } from '@/lib/profit-evidence'
 
 type View = 'sales' | 'week' | 'reports' | 'adjustments'
@@ -84,11 +85,13 @@ function detailWeek(rows: WeekSale[]) {
 }
 
 function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: boolean }) {
-  const [month, setMonth] = useState('')
-  const [day, setDay] = useState('')
-  const [range, setRange] = useState<DateRange>()
-  const [market, setMarket] = useState('')
+  const { scope, change } = usePlannerScope()
+  const { range, category } = scope
+  const market = weekly ? scope.market : ''
+  const month = !weekly && range && range[0].slice(0, 7) === range[1].slice(0, 7) ? range[0].slice(0, 7) + '-01' : ''
+  const day = weekly && range?.[0] === range?.[1] ? range?.[0] ?? '' : ''
   const [product, setProduct] = useState('')
+  const activeProduct = !category || categoryKey(product) === category ? product : ''
   const [query, setQuery] = useState('')
   const [lowFirst, setLowFirst] = useState(false)
   const [active, setActive] = useState<string>()
@@ -96,25 +99,28 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   const sourceRows = weekly ? evidence.week.rows : evidence.sales
   const months = [...new Set(evidence.sales.map(row => row.month))].sort()
   const dates = weekly ? [...new Set(evidence.week.rows.map(row => row.day))].sort() : months
-  const shownMonths = months.filter(value => includesDay(range, value))
-  const applyRange = (next: DateRange) => {
-    setRange(next)
-    setMonth('')
-    setDay('')
+  const shownMonths = months.filter(value => includesMonth(range, value))
+  const throughMonth = (value: string) => value === months.at(-1) ? evidence.shopifyThrough : monthEnd(value)
+  const setMonth = (value: string) => change({ range: value ? [value, throughMonth(value)] : undefined })
+  const setDay = (value: string) => change({ range: value ? [value, value] : undefined })
+  const applyRange = ([from, through]: DateRange) => change({ range: [from, weekly ? through : throughMonth(through)] })
+  const selectProduct = (value: string) => {
+    setProduct(value)
+    if (value && categoryKey(value) !== category) change({ category: categoryKey(value) })
   }
-  const markets = [...new Set(evidence.week.rows.map(row => row.market))].sort()
   const { results, products, series, totalSales } = useMemo(() => {
     const groups = new Set<string>()
     const values = new Map<string, { sku: string; title: string; product: string; sales: number; units: number; unitsComplete: boolean }>()
     const trend = new Map<string, number>()
     let totalSales = 0
     for (const row of sourceRows) {
-      if (!includesDay(range, 'month' in row ? row.month : row.day)) continue
-      if ('market' in row && market && row.market !== market) continue
+      if ('month' in row ? !includesMonth(range, row.month) : !includesDay(range, row.day)) continue
+      if ('market' in row && market && marketKey(row.market) !== market) continue
       const entry = evidence.catalog[row.sku]
       const label = entry?.product || 'Unmapped'
       groups.add(label)
-      if (product && label !== product) continue
+      if (category && categoryKey(label) !== category) continue
+      if (activeProduct && label !== activeProduct) continue
       const title = entry?.title || row.sku
       if (!(row.sku + ' ' + title).toLowerCase().includes(query.trim().toLowerCase())) continue
       const period = 'month' in row ? row.month : row.day
@@ -132,11 +138,11 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
       period, label: weekly ? fmtDay(period) : monthName(period), sales: sales / 100,
     }))
     return { results, products: [...groups].sort(), series, totalSales }
-  }, [sourceRows, evidence.catalog, market, product, query, month, lowFirst, weekly, range])
+  }, [sourceRows, evidence.catalog, market, category, activeProduct, query, month, lowFirst, weekly, range])
   const selectedSkus = new Set(results.map(row => row.sku))
-  const activeMonthly = evidence.sales.filter(row => row.sku === active && includesDay(range, row.month) && (!month || row.month === month)).sort((a, b) => a.month.localeCompare(b.month))
-  const activeWeek = detailWeek(evidence.week.rows.filter(row => row.sku === active && includesDay(range, row.day) && (!market || row.market === market) && (!day || row.day === day)))
-  const shown = day ? evidence.week.rows.filter(row => row.day === day && selectedSkus.has(row.sku) && (!market || row.market === market)) : []
+  const activeMonthly = evidence.sales.filter(row => row.sku === active && includesMonth(range, row.month) && (!month || row.month === month)).sort((a, b) => a.month.localeCompare(b.month))
+  const activeWeek = detailWeek(evidence.week.rows.filter(row => row.sku === active && includesDay(range, row.day) && (!market || marketKey(row.market) === market) && (!day || row.day === day)))
+  const shown = day ? evidence.week.rows.filter(row => row.day === day && selectedSkus.has(row.sku) && (!market || marketKey(row.market) === market)) : []
   const bySku = new Map<string, { sales: number; units: number }>()
   for (const row of shown) {
     const sum = bySku.get(row.sku) ?? { sales: 0, units: 0 }
@@ -154,9 +160,10 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   const topProducts = [...productsShown].sort((a, b) => b[1] - a[1])
   const download = () => {
     const header = ['SKU', 'Variant', 'Product', 'Net units', 'Net sales GBP', 'Period', 'Market', 'Source']
-    const end = range?.[1] ?? dates.at(-1)
-    const through = !weekly && end === months.at(-1) ? evidence.shopifyThrough : end
-    const period = (weekly ? day : month) || (range?.[0] ?? dates[0]) + ' to ' + through
+    const firstMonth = shownMonths[0]
+    const lastMonth = shownMonths.at(-1)
+    const period = weekly ? day || (range?.[0] ?? evidence.week.from) + ' to ' + (range?.[1] ?? evidence.week.through)
+      : firstMonth && lastMonth ? firstMonth + ' to ' + throughMonth(lastMonth) : ''
     exportSales([header, ...rows.map(row => [
       row.sku, row.title, row.product, row.unitsComplete ? (day ? bySku.get(row.sku)?.units ?? 0 : row.units) : null,
       (day ? bySku.get(row.sku)?.sales ?? 0 : row.sales) / 100, period, market || 'All markets', 'Shopify Analytics',
@@ -164,8 +171,11 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   }
 
   return <div className="space-y-4">
-    <DateRangeSlider label={weekly ? 'Shopify test-week dates' : 'SKU sales months'} dates={dates} range={range}
+    <DateRangeSlider label={weekly ? 'Shopify test-week dates' : 'SKU sales months'} dates={dates} range={weekly ? range : monthSelection(range)}
       format={weekly ? value => fmtDay(value, true) : monthName} onChange={applyRange} />
+    {!weekly && (scope.market || range) && <p className="text-sm text-muted-foreground">
+      Monthly SKU sales use full available months across all markets. Open Shopify test week for shipping-market detail.
+    </p>}
     <div className="grid gap-3 sm:grid-cols-3">
       <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">{weekly ? 'Net product sales' : 'Shopify net sales'}</p><p className="text-2xl font-semibold tabular-nums">{money(day ? shown.reduce((sum, row) => sum + row.sales, 0) : totalSales)}</p></CardContent></Card>
       <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">SKUs shown</p><p className="text-2xl font-semibold tabular-nums">{count(rows.filter(row => row.sku !== '(unmapped)').length)}</p></CardContent></Card>
@@ -182,17 +192,15 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
       <CardContent className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm">Product
-            <select className={selectStyle} value={product} onChange={event => setProduct(event.target.value)}>
-              <option value="">All products</option>{products.map(value => <option key={value}>{value}</option>)}
+            <select className={selectStyle} value={activeProduct} onChange={event => selectProduct(event.target.value)}>
+              <option value="">All matching products</option>{products.filter(value => !category || categoryKey(value) === category).map(value => <option key={value}>{value}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">{weekly ? 'Shipping market' : 'Reporting month'}
-            {weekly ? <select className={selectStyle} value={market} onChange={event => { setMarket(event.target.value); setProduct('') }}>
-              <option value="">All markets</option>{markets.map(value => <option key={value}>{value}</option>)}
-            </select> : <select className={selectStyle} value={month} onChange={event => setMonth(event.target.value)}>
+          {!weekly && <label className="grid gap-1 text-sm">Reporting month
+            <select className={selectStyle} value={month} onChange={event => setMonth(event.target.value)}>
               <option value="">All covered months</option>{shownMonths.map(value => <option key={value} value={value}>{monthName(value)}</option>)}
-            </select>}
-          </label>
+            </select>
+          </label>}
           <label className="grid gap-1 text-sm">Search
             <div className="relative"><Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" /><Input className="h-9 pl-9" placeholder="SKU or product name" value={query} onChange={event => setQuery(event.target.value)} /></div>
           </label>
@@ -218,7 +226,7 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
     {topProducts.length > 1 && <Card>
       <CardHeader><CardTitle>Sales by product</CardTitle><CardDescription>Select a product to filter its variants.</CardDescription></CardHeader>
       <CardContent className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {topProducts.map(([label, sales]) => <button key={label} type="button" onClick={() => setProduct(label)}
+        {topProducts.map(([label, sales]) => <button key={label} type="button" onClick={() => selectProduct(label)}
           className="flex items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2">
           <span>{label}</span><span className="shrink-0 font-medium tabular-nums">{money(sales)}</span>
         </button>)}
@@ -271,7 +279,9 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
 }
 
 export function ProfitEvidencePage({ mode }: { mode: 'live' | 'demo' }) {
-  const [view, setView] = useState<View>('sales')
+  const { scope } = usePlannerScope()
+  const [selectedView, setView] = useState<View>()
+  const view = selectedView ?? (scope.market ? 'week' : 'sales')
   const [result, setResult] = useState<{ evidence?: ProfitEvidence | null; message?: string }>()
   useEffect(() => {
     if (mode !== 'live') return
