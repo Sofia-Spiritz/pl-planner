@@ -22,16 +22,16 @@ import { SkusPage } from '@/pages/Skus'
 
 type Page = 'sheets' | 'funnel' | 'skus' | 'evidence' | 'reconciliation' | 'notes'
 const PAGES: { id: Page; label: string; icon: typeof SheetIcon }[] = [
-  { id: 'sheets', label: 'Sheets', icon: SheetIcon },
-  { id: 'funnel', label: 'Marketing funnel', icon: TrendingUp },
-  { id: 'skus', label: 'SKU profit', icon: Package },
   { id: 'evidence', label: 'Profit evidence', icon: FileCheck2 },
+  { id: 'skus', label: 'SKU profit', icon: Package },
   { id: 'reconciliation', label: 'Reconciliation', icon: GitCompareArrows },
+  { id: 'funnel', label: 'Marketing funnel', icon: TrendingUp },
+  { id: 'sheets', label: 'Sheets', icon: SheetIcon },
   { id: 'notes', label: 'Data notes', icon: BookOpen },
 ]
 const pageFromHash = (): Page => {
   const h = location.hash.replace('#', '')
-  return PAGES.some((p) => p.id === h) ? (h as Page) : 'sheets'
+  return PAGES.some((p) => p.id === h) ? (h as Page) : PAGES[0].id
 }
 
 // Light or dark, remembered in this browser only.
@@ -76,7 +76,10 @@ export default function App() {
   else if (!provider) body = (
     <SignInPage
       onSignedIn={() => { setProvider(live); toast.success('Signed in') }}
-      onDemo={() => setProvider(demo())}
+      onDemo={() => {
+        setProvider(demo())
+        if (!location.hash) go('funnel')
+      }}
     />
   )
   else {

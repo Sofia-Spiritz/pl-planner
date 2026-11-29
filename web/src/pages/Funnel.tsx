@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Ring } from 'loading-dev'
 import { EChartsComposedChart } from '@/components/evilcharts/charts/echarts-composed-chart'
 import { EChartsPieChart } from '@/components/evilcharts/charts/echarts-pie-chart'
+import { DateRangeSlider, daysBetween } from '@/components/DateRangeSlider'
 import { WorldMap } from '@/components/WorldMap'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -55,14 +56,21 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
   const [gran, setGran] = useState<'day' | 'week' | 'month'>('day')
   const [market, setMarket] = useState('')
   const [data, setData] = useState<FunnelData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loadedRange, setLoadedRange] = useState('')
+  const requestRange = from + '/' + to
+  const loading = requestRange !== loadedRange
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    provider.funnel(from, to).then((d) => { if (live) { setData(d); setLoading(false) } })
-    return () => { live = false }
-  }, [provider, from, to])
+    const pending = setTimeout(() => {
+      provider.funnel(from, to).then(d => {
+        if (live) { setData(d); setLoadedRange(requestRange) }
+      }).catch(() => {
+        if (live) { setData(null); setLoadedRange(requestRange) }
+      })
+    }, 150)
+    return () => { live = false; clearTimeout(pending) }
+  }, [provider, from, to, requestRange])
 
   const v = useMemo(() => {
     if (!data) return null
@@ -74,7 +82,9 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
     const bucketOf = (d: string) => gran === 'month' ? d.slice(0, 7) + '-01' : gran === 'week' ? addDays(d, -((new Date(ms(d)).getUTCDay() + 6) % 7)) : d
     const rows = data.daily.filter((r) => !market || r.market === market)
     const tot = zero(), byM: Record<string, Tot> = {}, byDay: Record<string, Tot> = {}, buckets: Record<string, any> = {}, keys: string[] = [], days: string[] = []
-    for (let d = from; d <= to; d = addDays(d, 1)) {
+    const first = data.meta.min && data.meta.min > from ? data.meta.min : from
+    const last = data.meta.max && data.meta.max < to ? data.meta.max : to
+    for (let d = first; d <= last; d = addDays(d, 1)) {
       byDay[d] = zero(); days.push(d)
       const b = bucketOf(d)
       if (!buckets[b]) { buckets[b] = { key: b, tot: zero(), byM: {} as Record<string, Tot> }; keys.push(b) }
@@ -114,8 +124,14 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
 
   const pick = (m: string) => setMarket((cur) => (cur === m ? '' : m))
 
+  const firstAvailable = data?.meta.min
+  const lastAvailable = data?.meta.max
   const header = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-3">
+      {firstAvailable && lastAvailable && <DateRangeSlider label="Funnel dates"
+        dates={daysBetween(firstAvailable, lastAvailable)} range={[from, to]}
+        onChange={([start, end]) => { setPreset(''); setRange([start, end]) }} />}
+      <div className="flex flex-wrap items-center gap-2">
       <div className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {PRESETS.map(([k, label]) => (
           <Button key={k} size="sm" variant={preset === k ? 'default' : 'ghost'} onClick={() => { setPreset(k); setRange(presetRange(k)) }}>{label}</Button>
@@ -124,10 +140,11 @@ export function FunnelPage({ provider, dark }: { provider: Provider; dark: boole
       <Input type="date" aria-label="From" className="w-auto" value={from} onChange={(e) => { if (e.target.value && e.target.value <= to) { setPreset(''); setRange([e.target.value, to]) } }} />
       <Input type="date" aria-label="To" className="w-auto" value={to} onChange={(e) => { if (e.target.value && e.target.value >= from) { setPreset(''); setRange([from, e.target.value]) } }} />
       {market && <Button size="sm" variant="outline" onClick={() => setMarket('')}>{MARKETS[market] || market} ✕</Button>}
+      </div>
     </div>
   )
 
-  if (loading && !data) return <div className="space-y-4">{header}<div className="grid h-64 place-items-center"><Ring size={28} /></div></div>
+  if (loading) return <div className="space-y-4">{header}<div className="grid h-64 place-items-center"><Ring size={28} /></div></div>
   if (!data || !v) return <div className="space-y-4">{header}<Card><CardContent className="text-sm text-muted-foreground">No funnel figures are available yet.</CardContent></Card></div>
 
   const { tot, byM, markets, trend, cats } = v

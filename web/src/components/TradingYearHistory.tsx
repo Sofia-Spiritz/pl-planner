@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
 import { EChartsComposedChart as Chart } from '@/components/evilcharts/charts/echarts-composed-chart'
+import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,6 +48,7 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
   const [result, setResult] = useState<{ history?: History; error?: string }>()
   const [market, setMarket] = useState('All markets')
   const [segment, setSegment] = useState('All products')
+  const [range, setRange] = useState<DateRange>()
   const [selectedMonth, setSelectedMonth] = useState<string>()
   const reducedMotion = useReducedMotion()
   const canRead = mode === 'live' || LOCAL_YEAR_HISTORY
@@ -69,11 +71,12 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
   if (!result.history) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
   const { monthly, dailyThrough, exportedAt } = result.history
+  const dates = [...new Set(monthly.map(row => row.month))].sort()
   const markets = [...new Set(monthly.map(row => row.market))]
   const marketRows = monthly.filter(row => row.market === market)
   const segments = [...new Set(marketRows.map(row => row.segment))]
   const activeSegment = segments.includes(segment) ? segment : segments[0]
-  const rows = marketRows.filter(row => row.segment === activeSegment).sort((a, b) => a.month.localeCompare(b.month))
+  const rows = marketRows.filter(row => row.segment === activeSegment && includesDay(range, row.month)).sort((a, b) => a.month.localeCompare(b.month))
   const chartData = rows.map(row => ({ ...row, label: formatMonth(row.month) }))
   const monthRows = monthly.filter(row => row.month === selectedMonth)
   const focusedRows = market === 'All markets'
@@ -94,6 +97,7 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
+        <DateRangeSlider label="Trading months" dates={dates} range={range} format={formatMonth} onChange={setRange} />
         <div className="flex flex-wrap gap-3">
           <label className="grid gap-1 text-sm">Trading market
             <select className="h-8 rounded-lg border bg-background px-2" value={market} onChange={event => setMarket(event.target.value)}>
@@ -116,7 +120,6 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
             <Chart.Line dataKey="net_revenue" isClickable><Chart.Dot /></Chart.Line>
             <Chart.Line dataKey="ad_spend" isClickable><Chart.Dot /></Chart.Line>
             <Chart.Line dataKey="contribution" isClickable><Chart.Dot /></Chart.Line>
-            {chartData.length > 1 && <Chart.Brush height={34} />}
           </Chart>
         </div>}
         <Table>

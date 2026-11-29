@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ShopifyReconciliationChart, type ShopifyDrill } from '@/components/ShopifyReconciliationChart'
+import { DateRangeSlider, daysBetween } from '@/components/DateRangeSlider'
 import { TradingYearHistory } from '@/components/TradingYearHistory'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -144,6 +145,9 @@ export function ReconciliationPage({ mode }: { mode: 'demo' | 'live' }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
+      {view !== 'year' && <DateRangeSlider label="Reconciliation dates" range={valid ? [from, to] : undefined}
+        dates={daysBetween(valid && from < '2026-11-16' ? from : '2026-11-16', valid && to > '2026-11-22' ? to : '2026-11-22')}
+        onChange={([start, end]) => { setFrom(start); setTo(end) }} />}
       {view !== 'year' && <div className="flex flex-wrap items-end justify-between gap-4">
         <p className="text-sm text-muted-foreground">{mode === 'demo' ? 'Sample reports · invented figures' : 'Shopify and engine reconciliation feeds'}</p>
         <div className="flex flex-wrap gap-3">

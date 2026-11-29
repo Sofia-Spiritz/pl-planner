@@ -38,7 +38,7 @@ export type SkuPl = {
 
 export type Provider = {
   mode: 'live' | 'demo'
-  skuPl(): Promise<SkuPl | null>
+  skuPl(from?: string): Promise<SkuPl | null>
   funnel(from: string, to: string): Promise<Funnel | null>
   snapList(): Promise<SnapTab[]>
   snapTab(id: number): Promise<string[][]>
@@ -47,8 +47,8 @@ export type Provider = {
 
 export const live: Provider = {
   mode: 'live',
-  async skuPl() {
-    const { data, error } = await sb.rpc('sku_pl_data')
+  async skuPl(from) {
+    const { data, error } = await sb.rpc('sku_pl_data', { p_from: from })
     return error ? null : data
   },
   async funnel(from, to) {

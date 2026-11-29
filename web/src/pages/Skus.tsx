@@ -2,6 +2,7 @@
 // Revenue is actual (Shopify). Every cost is an estimate from the client's own rates.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from 'lucide-react'
+import { DateRangeSlider } from '@/components/DateRangeSlider'
 import { Ring } from 'loading-dev'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -58,7 +59,10 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: s
 
 export function SkusPage({ provider }: { provider: Provider }) {
   const [data, setData] = useState<SkuPl | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState<string>()
+  const [periods, setPeriods] = useState<SkuPl['periods']>([])
+  const [request, setRequest] = useState<{ from?: string }>()
+  const loading = !request || request.from !== selected
   const [market, setMarket] = useState('')
   const [coll, setColl] = useState('')
   const [find, setFind] = useState('')
@@ -67,9 +71,16 @@ export function SkusPage({ provider }: { provider: Provider }) {
 
   useEffect(() => {
     let alive = true
-    provider.skuPl().then((d) => { if (alive) { setData(d); setLoading(false) } })
+    provider.skuPl(selected).then(d => {
+      if (!alive) return
+      setData(d)
+      if (d?.periods.length) setPeriods(d.periods)
+      setRequest({ from: selected })
+    }).catch(() => {
+      if (alive) { setData(null); setRequest({ from: selected }) }
+    })
     return () => { alive = false }
-  }, [provider])
+  }, [provider, selected])
 
   const v = useMemo(() => {
     if (!data?.rows?.length) return null
@@ -96,8 +107,14 @@ export function SkusPage({ provider }: { provider: Provider }) {
     return { markets, collections, byColl, list, total, maxColl }
   }, [data, market, coll, find, sort])
 
-  if (loading) return <div className="grid h-64 place-items-center"><Ring size={28} /></div>
-  if (!data?.period || !v) return <Card><CardContent className="text-sm text-muted-foreground">No SKU profit figures are loaded yet.</CardContent></Card>
+  const dates = [...new Set(periods.map(period => period.from))].sort()
+  const periodSlider = <DateRangeSlider label="SKU profit periods" dates={dates} range={selected ? [selected, selected] : undefined}
+    single onChange={([start]) => setSelected(start)} format={start => {
+      const period = periods.find(item => item.from === start)
+      return period ? fmtDay(start) + ' – ' + fmtDay(period.to, true) : fmtDay(start, true)
+    }} />
+  if (loading) return <div className="space-y-4">{periodSlider}<div className="grid h-64 place-items-center"><Ring size={28} /></div></div>
+  if (!data?.period || !v) return <div className="space-y-4">{periodSlider}<Card><CardContent className="text-sm text-muted-foreground">No SKU profit figures are available for this period.</CardContent></Card></div>
 
   const p = data.period, t = v.total, rev = revenue(t)
   const notes = p.notes || {}
@@ -106,6 +123,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
 
   return (
     <div className="space-y-4">
+      {periodSlider}
       <Card className="py-3">
         <CardContent className="px-4 text-sm text-muted-foreground">
           {p.sample

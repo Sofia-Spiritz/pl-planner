@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
 import { ArrowDownUp, CalendarRange, Download, FileCheck2, Search } from 'lucide-react'
 import { EChartsComposedChart as Chart } from '@/components/evilcharts/charts/echarts-composed-chart'
+import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -36,15 +37,19 @@ function exportSales(rows: (string | number | null)[][], filename: string) {
 
 function ReportInbox({ reports }: { reports: MailReport[] }) {
   const [active, setActive] = useState<MailReport>()
+  const [range, setRange] = useState<DateRange>()
+  const dates = [...new Set(reports.map(report => report.through))].sort()
+  const visibleReports = reports.filter(report => includesDay(range, report.through))
   return <Card>
     <CardHeader>
       <CardTitle>Reportslayer inbox</CardTitle>
       <CardDescription>Each row is one emailed report and date window. Reports retain their own metrics and may cover overlapping dates. Select a report to read its figures and gaps.</CardDescription>
     </CardHeader>
-    <CardContent>
+    <CardContent className="space-y-3">
+      <DateRangeSlider label="Report period end dates" dates={dates} range={range} onChange={setRange} />
       <Table>
         <TableHeader><TableRow><TableHead>Report</TableHead><TableHead>Period</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Emails</TableHead></TableRow></TableHeader>
-        <TableBody>{reports.map(report => <TableRow key={report.id}>
+        <TableBody>{visibleReports.map(report => <TableRow key={report.id}>
           <TableCell><Button variant="ghost" size="sm" className="-ml-2" onClick={() => setActive(report)}>{report.title}</Button></TableCell>
           <TableCell className="whitespace-nowrap">{fmtDay(report.from)} – {fmtDay(report.through, true)}</TableCell>
           <TableCell><Badge variant={report.issues ? 'outline' : 'secondary'}>{report.type}</Badge></TableCell>
@@ -80,6 +85,8 @@ function detailWeek(rows: WeekSale[]) {
 
 function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: boolean }) {
   const [month, setMonth] = useState('')
+  const [day, setDay] = useState('')
+  const [range, setRange] = useState<DateRange>()
   const [market, setMarket] = useState('')
   const [product, setProduct] = useState('')
   const [query, setQuery] = useState('')
@@ -88,6 +95,13 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   const reducedMotion = useReducedMotion()
   const sourceRows = weekly ? evidence.week.rows : evidence.sales
   const months = [...new Set(evidence.sales.map(row => row.month))].sort()
+  const dates = weekly ? [...new Set(evidence.week.rows.map(row => row.day))].sort() : months
+  const shownMonths = months.filter(value => includesDay(range, value))
+  const applyRange = (next: DateRange) => {
+    setRange(next)
+    setMonth('')
+    setDay('')
+  }
   const markets = [...new Set(evidence.week.rows.map(row => row.market))].sort()
   const { results, products, series, totalSales } = useMemo(() => {
     const groups = new Set<string>()
@@ -95,6 +109,7 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
     const trend = new Map<string, number>()
     let totalSales = 0
     for (const row of sourceRows) {
+      if (!includesDay(range, 'month' in row ? row.month : row.day)) continue
       if ('market' in row && market && row.market !== market) continue
       const entry = evidence.catalog[row.sku]
       const label = entry?.product || 'Unmapped'
@@ -117,11 +132,10 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
       period, label: weekly ? fmtDay(period) : monthName(period), sales: sales / 100,
     }))
     return { results, products: [...groups].sort(), series, totalSales }
-  }, [sourceRows, evidence.catalog, market, product, query, month, lowFirst, weekly])
-  const [day, setDay] = useState('')
+  }, [sourceRows, evidence.catalog, market, product, query, month, lowFirst, weekly, range])
   const selectedSkus = new Set(results.map(row => row.sku))
-  const activeMonthly = evidence.sales.filter(row => row.sku === active && (!month || row.month === month)).sort((a, b) => a.month.localeCompare(b.month))
-  const activeWeek = detailWeek(evidence.week.rows.filter(row => row.sku === active && (!market || row.market === market) && (!day || row.day === day)))
+  const activeMonthly = evidence.sales.filter(row => row.sku === active && includesDay(range, row.month) && (!month || row.month === month)).sort((a, b) => a.month.localeCompare(b.month))
+  const activeWeek = detailWeek(evidence.week.rows.filter(row => row.sku === active && includesDay(range, row.day) && (!market || row.market === market) && (!day || row.day === day)))
   const shown = day ? evidence.week.rows.filter(row => row.day === day && selectedSkus.has(row.sku) && (!market || row.market === market)) : []
   const bySku = new Map<string, { sales: number; units: number }>()
   for (const row of shown) {
@@ -140,7 +154,9 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   const topProducts = [...productsShown].sort((a, b) => b[1] - a[1])
   const download = () => {
     const header = ['SKU', 'Variant', 'Product', 'Net units', 'Net sales GBP', 'Period', 'Market', 'Source']
-    const period = weekly ? day || evidence.week.from + ' to ' + evidence.week.through : month || months[0] + ' to ' + evidence.shopifyThrough
+    const end = range?.[1] ?? dates.at(-1)
+    const through = !weekly && end === months.at(-1) ? evidence.shopifyThrough : end
+    const period = (weekly ? day : month) || (range?.[0] ?? dates[0]) + ' to ' + through
     exportSales([header, ...rows.map(row => [
       row.sku, row.title, row.product, row.unitsComplete ? (day ? bySku.get(row.sku)?.units ?? 0 : row.units) : null,
       (day ? bySku.get(row.sku)?.sales ?? 0 : row.sales) / 100, period, market || 'All markets', 'Shopify Analytics',
@@ -148,10 +164,12 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
   }
 
   return <div className="space-y-4">
+    <DateRangeSlider label={weekly ? 'Shopify test-week dates' : 'SKU sales months'} dates={dates} range={range}
+      format={weekly ? value => fmtDay(value, true) : monthName} onChange={applyRange} />
     <div className="grid gap-3 sm:grid-cols-3">
       <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">{weekly ? 'Net product sales' : 'Shopify net sales'}</p><p className="text-2xl font-semibold tabular-nums">{money(day ? shown.reduce((sum, row) => sum + row.sales, 0) : totalSales)}</p></CardContent></Card>
       <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">SKUs shown</p><p className="text-2xl font-semibold tabular-nums">{count(rows.filter(row => row.sku !== '(unmapped)').length)}</p></CardContent></Card>
-      <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">{weekly ? 'Shopify source rows' : 'Months with SKU sales'}</p><p className="text-2xl font-semibold tabular-nums">{count(weekly ? evidence.week.lineCount : months.length)}</p></CardContent></Card>
+      <Card className="gap-1 py-4"><CardContent><p className="text-sm text-muted-foreground">{weekly ? 'Shopify source rows' : 'Months with SKU sales'}</p><p className="text-2xl font-semibold tabular-nums">{count(weekly ? evidence.week.lineCount : month ? 1 : shownMonths.length)}</p></CardContent></Card>
     </div>
 
     <Card>
@@ -172,7 +190,7 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
             {weekly ? <select className={selectStyle} value={market} onChange={event => { setMarket(event.target.value); setProduct('') }}>
               <option value="">All markets</option>{markets.map(value => <option key={value}>{value}</option>)}
             </select> : <select className={selectStyle} value={month} onChange={event => setMonth(event.target.value)}>
-              <option value="">All covered months</option>{months.map(value => <option key={value} value={value}>{monthName(value)}</option>)}
+              <option value="">All covered months</option>{shownMonths.map(value => <option key={value} value={value}>{monthName(value)}</option>)}
             </select>}
           </label>
           <label className="grid gap-1 text-sm">Search
@@ -289,6 +307,7 @@ export function ProfitEvidencePage({ mode }: { mode: 'live' | 'demo' }) {
         {view === 'adjustments' && <Card>
           <CardHeader><CardTitle>Open accounting adjustments</CardTitle><CardDescription>Drive findings to verify before changing the profit model or posting accounting entries.</CardDescription></CardHeader>
           <CardContent className="divide-y">
+            <div className="pb-3"><DateRangeSlider label="Adjustments snapshot" dates={[evidence.asOf]} onChange={() => {}} /></div>
             {evidence.coverage.flowMatches.filter(row => row.penceDelta !== null).map(row => <div key={row.label} className="space-y-1 py-3">
               <p className="font-medium">Shopify Flow month label</p>
               <p className="text-sm text-muted-foreground">{fmtDay(row.label, true)} is the tracker label. Compared with {monthName(row.month)} Shopify, the tracker differs by {money(row.penceDelta ?? 0)} in net sales and {count(row.unitDelta ?? 0)} units. The planner uses Shopify’s transaction month and net units.</p>

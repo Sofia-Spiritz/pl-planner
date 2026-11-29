@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { Ring } from 'loading-dev'
+import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,22 +32,25 @@ export function SheetsPage({ provider }: { provider: Provider }) {
   const [find, setFind] = useState('')
   const [inTab, setInTab] = useState('')
   const [stage, setStage] = useState('')
+  const [copyRange, setCopyRange] = useState<DateRange>()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
 
   useEffect(() => { provider.snapList().then((l) => { setList(l); if (l.length) setId(l[0].id) }) }, [provider])
+  const dates = [...new Set((list ?? []).flatMap(tab => tab.copied_at ? [tab.copied_at.slice(0, 10)] : []))].sort()
+  const visibleTabs = useMemo(() => (list ?? []).filter(tab => !tab.copied_at || includesDay(copyRange, tab.copied_at.slice(0, 10))), [list, copyRange])
+  const cur = visibleTabs.find(tab => tab.id === id) ?? visibleTabs[0]
+  const currentId = cur?.id
   useEffect(() => {
-    if (id == null) return
+    if (currentId == null) return
     let live = true
     setRows(null); setInTab('')
-    provider.snapTab(id).then((r) => { if (live) setRows(r) }).catch(() => { if (live) setRows([]) })
+    provider.snapTab(currentId).then((r) => { if (live) setRows(r) }).catch(() => { if (live) setRows([]) })
     return () => { live = false }
-  }, [provider, id])
-
-  const cur = list?.find((t) => t.id === id) ?? list?.[0]
+  }, [provider, currentId])
   const nav = useMemo(() => {
     const sheets = new Map<string, NavSheet>()
     const needle = find.trim().toLowerCase()
-    for (const t of list ?? []) {
+    for (const t of visibleTabs) {
       let s = sheets.get(t.sheet)
       if (!s) { s = { name: t.sheet, first: t.id, hit: !needle || t.sheet.toLowerCase().includes(needle) }; sheets.set(t.sheet, s) }
       if (needle && !s.hit && !s.tabHit && t.tab.toLowerCase().includes(needle)) s.tabHit = t
@@ -61,12 +65,13 @@ export function SheetsPage({ provider }: { provider: Provider }) {
     for (const g of Object.keys(groups)) groups[g].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
     const order = [...GROUPS.map(([g]) => g), 'Other'].filter((g) => groups[g] && (needle || !stage || g === stage))
     return { counts, groups, order, total: sheets.size, needle }
-  }, [list, find, stage])
+  }, [visibleTabs, find, stage])
 
   if (!list) return <div className="grid h-64 place-items-center"><Ring size={28} /></div>
-  if (!list.length || !cur) return <Card><CardContent className="text-sm text-muted-foreground">No sheets have been copied in yet.</CardContent></Card>
+  const copySlider = <DateRangeSlider label="Sheet copy dates" dates={dates} range={copyRange} onChange={setCopyRange} />
+  if (!cur) return <div className="space-y-4">{copySlider}<Card><CardContent className="text-sm text-muted-foreground">No sheet copies in this range.</CardContent></Card></div>
 
-  const tabs = list.filter((t) => t.sheet === cur.sheet)
+  const tabs = visibleTabs.filter((t) => t.sheet === cur.sheet)
   const needle2 = inTab.trim().toLowerCase()
   const width = rows?.reduce((m, r) => Math.max(m, r.length), 0) ?? 0
   const shown = rows?.filter((r) => !needle2 || r.join(' ').toLowerCase().includes(needle2)) ?? []
@@ -74,6 +79,7 @@ export function SheetsPage({ provider }: { provider: Provider }) {
 
   return (
     <div className="space-y-4">
+      {copySlider}
       <p className="text-xs text-muted-foreground">
         {when ? <><Badge className="mr-2">Real data</Badge>A read-only copy of the client’s sheet, taken {when}. Nothing here changes the sheet.</>
           : <><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Sample data</Badge>Invented content for the demo. Signed in, this page shows copies of the real sheets.</>}

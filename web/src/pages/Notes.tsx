@@ -1,5 +1,6 @@
 // Data notes: what is real, how the figures are defined, and when the sheets last synced.
 import { useEffect, useState } from 'react'
+import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -9,9 +10,13 @@ export function NotesPage({ provider }: { provider: Provider }) {
   const [sync, setSync] = useState<SyncRow[]>([])
   useEffect(() => { provider.sync().then(setSync) }, [provider])
   const live = provider.mode === 'live'
+  const [range, setRange] = useState<DateRange>()
+  const dates = [...new Set(sync.flatMap(row => row.last_ok ? [row.last_ok.slice(0, 10)] : []))].sort()
+  const visible = sync.filter(row => !row.last_ok || includesDay(range, row.last_ok.slice(0, 10)))
 
   return (
     <div className="max-w-3xl space-y-4">
+      <DateRangeSlider label="Last synced dates" dates={dates} range={range} onChange={setRange} />
       <Card>
         <CardHeader><CardTitle>What you are looking at</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm">
@@ -50,13 +55,14 @@ export function NotesPage({ provider }: { provider: Provider }) {
             <Table>
               <TableHeader><TableRow><TableHead>Sheet</TableHead><TableHead>Tab</TableHead><TableHead className="text-right">Rows</TableHead><TableHead>Last synced</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
               <TableBody>
-                {sync.map((s) => (
+                {visible.map((s) => (
                   <TableRow key={s.name}>
                     <TableCell>{s.name}</TableCell><TableCell>{s.tab}</TableCell><TableCell className="text-right tabular-nums">{s.rows}</TableCell>
                     <TableCell>{s.last_ok ? new Date(s.last_ok).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never'}</TableCell>
                     <TableCell>{s.last_status === 'error' ? 'Problem: ' + (s.last_message || '') : s.last_status || 'waiting'}</TableCell>
                   </TableRow>
                 ))}
+                {!visible.length && <TableRow><TableCell colSpan={5}>No sheet links in this range.</TableCell></TableRow>}
               </TableBody>
             </Table>
           </CardContent>
