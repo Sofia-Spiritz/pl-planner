@@ -3,6 +3,7 @@ import { useReducedMotion } from 'motion/react'
 import { ArrowDownUp, CalendarRange, Download, FileCheck2, Search } from 'lucide-react'
 import { EChartsComposedChart as Chart } from '@/components/evilcharts/charts/echarts-composed-chart'
 import { DateRangeSlider, includesDay, type DateRange } from '@/components/DateRangeSlider'
+import { ShopifyOrderDrill } from '@/components/ShopifyOrderDrill'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -155,6 +156,10 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
     return lowFirst ? delta : -delta
   }) : results
   const benchmark = active ? evidence.benchmark[active] : undefined
+  const orderRange: DateRange = [
+    range && range[0] > evidence.week.from ? range[0] : evidence.week.from,
+    range && range[1] < evidence.week.through ? range[1] : evidence.week.through,
+  ]
   const productsShown = new Map<string, number>()
   for (const row of rows) productsShown.set(row.product, (productsShown.get(row.product) ?? 0) + (day ? bySku.get(row.sku)?.sales ?? 0 : row.sales))
   const topProducts = [...productsShown].sort((a, b) => b[1] - a[1])
@@ -264,6 +269,7 @@ function SkuWorkspace({ evidence, weekly }: { evidence: ProfitEvidence; weekly: 
               <TableCell>{fmtDay(row.day)}</TableCell><TableCell>{row.market}</TableCell><TableCell>{count(row.units)}</TableCell>
               {[row.gross, row.discounts, row.reversals, row.sales, row.tax].map((amount, i) => <TableCell className="tabular-nums" key={i}>{money(amount)}</TableCell>)}
             </TableRow>)}</TableBody></Table>
+          {active && activeWeek.length > 0 && <ShopifyOrderDrill key={active} sku={active} range={orderRange} market={market} />}
           <p className="text-sm text-muted-foreground">{benchmark?.landed
             ? `Exact FIFO match for ${count(benchmark.positiveUnits)} positive units. Landed unit cost in the workbook: ${benchmark.landed}. Workbook currency and cost period still need confirmation.`
             : 'No usable exact-SKU landed unit cost in the FIFO workbook.'}</p>
