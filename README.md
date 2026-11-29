@@ -2,7 +2,7 @@
 
 Order-by-order profit and loss in one place: revenue after tax, COGS, pick & pack, shipping and payment fees per order, then marketing and OPEX down to net profit. Viewed by day, week or month, and by market, 3PL and product collection, with every cost shown as a share of net revenue.
 
-**Status: framework on sample data.** The page, the database tables and the reporting are in place. No real client data is loaded yet; every number shown is invented and labelled as sample data.
+**Live planner.** Signed-in dashboard users see client data. The public demo uses invented figures and labels them as sample data.
 
 ## What is in this folder
 
@@ -62,3 +62,14 @@ Not done yet: the Google service account itself, listing the real sheets, and th
 - The FIFO engine for landed cost per unit (COGS is currently a stored figure per order line).
 - Reconciliation against payouts and the bank; the bridge to Lifetimely and Profitably.
 - Export to PowerPoint or a spreadsheet.
+
+
+## Refreshing profit evidence
+
+The live Profit evidence page reads the private `planner_evidence` snapshot through the existing dashboard allowlist. The demo never requests this snapshot. Client data stays outside the source tree and the published web assets.
+
+Run `node scripts/build-profit-evidence.mjs SOURCES ORDERS_CSV CONTROL FIFO OUTPUT` to validate and rebuild the snapshot. The source JSON contains the capture date (`asOf`), last complete Shopify day (`shopifyThrough`), Daily Funnel coverage (`dailyThrough`), Shopify Analytics month/SKU rows (`shopifyMonthlySku` as display month, SKU, net units, GBP net sales), and independent monthly control rows (`shopifyMonthControls` as ISO month start, net units, GBP net sales). It also contains the Drive Product Master (`master`), dated Shopify Flow rows (`datedSales`), Daily Funnel monthly market rows (`trading`), accounting adjustments (`adjustments`), and Reportslayer plain-text messages with ID, subject, received timestamp, and body (`mails`). The weekly order-line CSV and Shopify independent controls use the fields named in the script.
+
+The build requires matching monthly totals and matching daily, weekly, and product controls for the order-line test window. Refresh using a full snapshot upsert, keyed by `snapshot = 'profit'` with a non-decreasing `as_of`. Keep publication separate from source collection so a partial or failed refresh does not replace a previously validated snapshot.
+
+Reportslayer emails are date-window snapshots. Duplicate deliveries of the same report and window keep the newest copy. Overlapping windows are never summed. Shopify product sales, estimated weekly contribution, Drive accounting adjustments, and FIFO costs retain their separate definitions. Keep missing costs and campaign mappings visible until matched evidence arrives.

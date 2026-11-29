@@ -1,6 +1,6 @@
 // The app shell: sign-in or demo first, then a side menu with Sheets, Marketing funnel and Data notes.
 import { useCallback, useEffect, useState } from 'react'
-import { BookOpen, GitCompareArrows, LogOut, Moon, Package, Sheet as SheetIcon, Sun, TrendingUp } from 'lucide-react'
+import { BookOpen, FileCheck2, GitCompareArrows, LogOut, Moon, Package, Sheet as SheetIcon, Sun, TrendingUp } from 'lucide-react'
 import { Ring } from 'loading-dev'
 import { toast } from 'sonner'
 import {
@@ -13,17 +13,19 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { demo, live, sb, type Provider } from '@/lib/data'
 import { FunnelPage } from '@/pages/Funnel'
+import { ProfitEvidencePage } from '@/pages/ProfitEvidence'
 import { NotesPage } from '@/pages/Notes'
 import { ReconciliationPage } from '@/pages/Reconciliation'
 import { SheetsPage } from '@/pages/Sheets'
 import { SignInPage } from '@/pages/SignIn'
 import { SkusPage } from '@/pages/Skus'
 
-type Page = 'sheets' | 'funnel' | 'skus' | 'reconciliation' | 'notes'
+type Page = 'sheets' | 'funnel' | 'skus' | 'evidence' | 'reconciliation' | 'notes'
 const PAGES: { id: Page; label: string; icon: typeof SheetIcon }[] = [
   { id: 'sheets', label: 'Sheets', icon: SheetIcon },
   { id: 'funnel', label: 'Marketing funnel', icon: TrendingUp },
   { id: 'skus', label: 'SKU profit', icon: Package },
+  { id: 'evidence', label: 'Profit evidence', icon: FileCheck2 },
   { id: 'reconciliation', label: 'Reconciliation', icon: GitCompareArrows },
   { id: 'notes', label: 'Data notes', icon: BookOpen },
 ]
@@ -126,6 +128,7 @@ export default function App() {
             {page === 'sheets' && <SheetsPage provider={provider} />}
             {page === 'funnel' && <FunnelPage provider={provider} dark={dark} />}
             {page === 'skus' && <SkusPage provider={provider} />}
+            {page === 'evidence' && <ProfitEvidencePage mode={provider.mode} />}
             {page === 'reconciliation' && <ReconciliationPage mode={provider.mode} />}
             {page === 'notes' && <NotesPage provider={provider} />}
           </div>

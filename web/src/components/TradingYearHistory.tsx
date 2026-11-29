@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { money, money2, sb } from '@/lib/data'
+import { readProfitEvidence } from '@/lib/profit-evidence'
 import { LOCAL_YEAR_HISTORY } from '@/lib/reconciliation-reports'
 
 const FROM = '2026-01-01'
@@ -32,6 +33,10 @@ async function readHistory(mode: 'demo' | 'live', signal: AbortSignal): Promise<
     const result = await fetch('./year-history-2026.json', { signal, cache: 'no-store' })
     if (!result.ok) throw new Error('Local year-to-date snapshot is unavailable.')
     return result.json()
+  }
+  const snapshot = await readProfitEvidence(signal).catch(() => null)
+  if (snapshot?.trading.length) {
+    return { monthly: snapshot.trading, dailyThrough: snapshot.dailyThrough, exportedAt: snapshot.asOf }
   }
   const { data, error } = await sb.rpc('funnel_data', { p_from: FROM, p_to: THROUGH }).abortSignal(signal)
   if (error || !Array.isArray(data?.monthly)) throw new Error('Year-to-date figures are unavailable for this account.')
@@ -81,7 +86,7 @@ export function TradingYearHistory({ mode }: { mode: 'demo' | 'live' }) {
     <Card>
       <CardHeader>
         <CardTitle>2026 trading history</CardTitle>
-        <CardDescription>Actual monthly figures from the Daily Funnel Sheet in GBP. {coverage}. November is month to date.</CardDescription>
+        <CardDescription>Monthly figures from the Daily Funnel Sheet in GBP. Net revenue and contribution use the sheet’s assumptions. {coverage}. November is month to date.</CardDescription>
         <p className="text-xs text-muted-foreground">
           {exportedAt ? 'Source snapshot ' + exportedAt.slice(0, 10) + '. ' : ''}
           {dailyThrough ? 'Daily funnel coverage ends ' + dailyThrough + '. ' : ''}

@@ -34,7 +34,7 @@ const BREAKDOWN: [string, (s: Sum) => number, 'actual' | 'estimate' | 'total', s
   ['Payment fees', (s) => -s.payment_fees, 'estimate', 'payment_fees'],
   ['Profit before marketing', gross, 'total', ''],
   ['Marketing', (s) => -s.ad_spend, 'estimate', 'ad_spend'],
-  ['Profit after marketing', profit, 'total', ''],
+  ['Estimated contribution', profit, 'total', ''],
 ]
 
 type SortKey = 'sku' | 'units' | 'revenue' | 'product' | 'unit' | 'other' | 'ads' | 'profit' | 'margin'
@@ -42,7 +42,7 @@ const SORT: Record<SortKey, (l: Line) => number | string> = {
   sku: (l) => l.sku, units: (l) => l.units, revenue, product: (l) => l.product_cost, unit: (l) => (l.units > 0 ? l.product_cost / l.units : 0),
   other: otherCosts, ads: (l) => l.ad_spend, profit, margin: (l) => (revenue(l) > 0 ? profit(l) / revenue(l) : -Infinity),
 }
-const COLS: [SortKey, string][] = [['units', 'Units'], ['revenue', 'Revenue'], ['product', 'Product cost'], ['unit', 'Cost per unit'], ['other', 'Other costs'], ['ads', 'Marketing'], ['profit', 'Profit'], ['margin', 'Margin']]
+const COLS: [SortKey, string][] = [['units', 'Units'], ['revenue', 'Revenue'], ['product', 'Product cost'], ['unit', 'Cost per unit'], ['other', 'Other costs'], ['ads', 'Marketing'], ['profit', 'Est. contribution'], ['margin', 'Margin']]
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'good' | 'bad' }) {
   return (
@@ -111,7 +111,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
           {p.sample
             ? <><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Sample data</Badge>Invented products and figures for the demo. Signed in, this page shows the real week.</>
             : <><Badge className="mr-2">Real revenue</Badge><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Estimated costs</Badge>
-              Week of {fmtDay(p.from)} to {fmtDay(p.to, true)}. Revenue is taken from Shopify order lines. Every cost is an estimate from the client’s own rates, not from invoices, so profit here is a first view and not a final figure.</>}
+              Week of {fmtDay(p.from)} to {fmtDay(p.to, true)}. Shopify recorded the sales. This model estimates costs and allocates market ad spend by revenue share. Gift and missing unit costs may make the result too high. <a href="#evidence" className="font-medium text-primary underline">Open source evidence</a>.</>}
         </CardContent>
       </Card>
 
@@ -128,7 +128,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
         <Kpi label="Shipping and handling" value={money(t.duty_freight + t.pick_pack + t.postage)} sub={pct(t.duty_freight + t.pick_pack + t.postage, rev) + ' of revenue'} />
         <Kpi label="Payment fees" value={money(t.payment_fees)} sub={pct(t.payment_fees, rev) + ' of revenue'} />
         <Kpi label="Marketing" value={money(t.ad_spend)} sub={pct(t.ad_spend, rev) + ' of revenue'} />
-        <Kpi label="Profit after marketing" value={money(profit(t))} sub={pct(profit(t), rev) + ' margin'} tone={profit(t) < 0 ? 'bad' : 'good'} />
+        <Kpi label="Estimated contribution" value={money(profit(t))} sub={pct(profit(t), rev) + ' margin'} tone={profit(t) < 0 ? 'bad' : 'good'} />
       </div>
 
       <Card>
@@ -138,7 +138,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
             const s = v.byColl[c], r = revenue(s), pr = profit(s)
             return (
               <button key={c} type="button" onClick={() => setColl(coll === c ? '' : c)}
-                className={'grid w-full grid-cols-[9rem_1fr_13rem] items-center gap-3 rounded-md px-2 py-1 text-left text-sm hover:bg-muted ' + (coll === c ? 'bg-muted' : '')}>
+                className={'grid w-full grid-cols-[minmax(5rem,1fr)_1fr_minmax(6rem,auto)] sm:grid-cols-[9rem_1fr_13rem] items-center gap-3 rounded-md px-2 py-1 text-left text-sm hover:bg-muted ' + (coll === c ? 'bg-muted' : '')}>
                 <span className="font-medium">{c}</span>
                 <span className="space-y-1">
                   <span className="block h-2 rounded bg-primary/70" style={{ width: Math.max(0.5, (r / v.maxColl) * 100) + '%' }} />
@@ -191,13 +191,13 @@ export function SkusPage({ provider }: { provider: Provider }) {
                   <Fragment key={l.key}>
                     <TableRow className="cursor-pointer" onClick={() => setOpen(isOpen ? null : l.key)}>
                       <TableCell>
-                        <div className="flex items-center gap-1.5">
+                        <button type="button" aria-expanded={isOpen} onClick={(event) => { event.stopPropagation(); setOpen(isOpen ? null : l.key) }} className="flex items-center gap-1.5 rounded-sm text-left focus-visible:outline-2">
                           {isOpen ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
                           <div>
                             <div className="font-medium">{l.sku}{l.is_gift && <Badge variant="secondary" className="ml-2">Free gift</Badge>}</div>
                             <div className="max-w-[18rem] truncate text-xs text-muted-foreground">{l.title || l.collection}</div>
                           </div>
-                        </div>
+                        </button>
                       </TableCell>
                       <TableCell className={num}>{Math.round(l.units).toLocaleString('en-GB')}</TableCell>
                       <TableCell className={num}>{money(r)}</TableCell>
