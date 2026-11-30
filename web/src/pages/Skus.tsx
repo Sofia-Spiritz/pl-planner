@@ -103,6 +103,93 @@ function CampaignContribution({ spend, rows, market }: { spend?: CampaignSpend; 
   </Card>
 }
 
+const COMPARISON_METRICS: { label: string; value: (sum: Sum) => number | null; format: 'units' | 'money' | 'margin' }[] = [
+  { label: 'Units', value: sum => sum.units, format: 'units' },
+  { label: 'Revenue', value: revenue, format: 'money' },
+  { label: 'Estimated product cost', value: sum => sum.product_cost, format: 'money' },
+  { label: 'Estimated cost per unit', value: sum => sum.units > 0 ? sum.product_cost / sum.units : null, format: 'money' },
+  { label: 'Estimated fulfilment and fees', value: otherCosts, format: 'money' },
+  { label: 'Estimated contribution before ads', value: gross, format: 'money' },
+  { label: 'Estimated margin before ads', value: sum => revenue(sum) > 0 ? gross(sum) / revenue(sum) * 100 : null, format: 'margin' },
+]
+
+function comparisonValue(value: number | null, format: typeof COMPARISON_METRICS[number]['format'], difference = false) {
+  if (value === null) return '–'
+  const sign = difference && value > 0 ? '+' : ''
+  const formatted = format === 'money' ? campaignCurrency.format(value)
+    : format === 'units' ? value.toLocaleString('en-GB')
+    : value.toFixed(1) + (difference ? ' pp' : '%')
+  return sign + formatted
+}
+
+function SkuComparison({ rows, market, sample }: { rows: SkuRow[]; market: string; sample: boolean }) {
+  const [left, setLeft] = useState('')
+  const [right, setRight] = useState('')
+  const skus = new Map<string, string>()
+  for (const row of rows) skus.set(row.sku, row.title || row.collection)
+  const options = [...skus].sort(([a], [b]) => a.localeCompare(b))
+  const selection = (sku: string) => {
+    const matching = rows.filter(row => row.sku === sku && (!market || row.market === market))
+    if (!matching.length) return null
+    const sum = zero()
+    for (const row of matching) add(sum, row)
+    return sum
+  }
+  const leftSum = selection(left)
+  const rightSum = selection(right)
+  const pickers = [
+    { label: 'First SKU', sku: left, other: right, choose: setLeft },
+    { label: 'Second SKU', sku: right, other: left, choose: setRight },
+  ]
+
+  return <Card>
+    <CardHeader>
+      <CardTitle>Compare SKUs side by side</CardTitle>
+      <CardDescription>
+        Uses the selected SKU profit period and {market ? MARKETS[market] || market : 'all markets'}.
+        {sample ? ' Sample figures.' : ' Campaign spend is shown by category above.'}
+      </CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {pickers.map(({ label, sku, other, choose }) => (
+          <label key={label} className="grid min-w-0 gap-1 text-sm font-medium">
+            {label}
+            <select className="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
+              value={skus.has(sku) ? sku : ''} onChange={event => choose(event.target.value)}>
+              <option value="">Choose a SKU</option>
+              {options.map(([code, title]) => <option key={code} value={code} disabled={code === other}>{code} · {title}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      {skus.has(left) && skus.has(right) ? <>
+        {(!leftSum || !rightSum) && <p className="text-sm text-muted-foreground">A selected SKU has no profit rows for this market. Missing figures appear as a dash.</p>}
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Metric</TableHead><TableHead className="text-right">{left}</TableHead>
+              <TableHead className="text-right">{right}</TableHead><TableHead className="text-right">Second minus first</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {COMPARISON_METRICS.map(({ label, value, format }) => {
+                const a = leftSum ? value(leftSum) : null
+                const b = rightSum ? value(rightSum) : null
+                return <TableRow key={label}>
+                  <TableCell className="font-medium">{label}</TableCell>
+                  <TableCell className="text-right tabular-nums">{comparisonValue(a, format)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{comparisonValue(b, format)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{comparisonValue(a === null || b === null ? null : b - a, format, true)}</TableCell>
+                </TableRow>
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      </> : <p className="text-sm text-muted-foreground">Choose two SKUs to compare sales, estimated costs and margin.</p>}
+    </CardContent>
+  </Card>
+}
+
 export function SkusPage({ provider }: { provider: Provider }) {
   const [data, setData] = useState<SkuPl | null>(null)
   const { scope, change } = usePlannerScope()
@@ -206,6 +293,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
       </div>
 
       {!sample && <CampaignContribution spend={p.campaignSpend} rows={data.rows} market={market} />}
+      <SkuComparison rows={data.rows} market={market} sample={sample} />
 
       <Card>
         <CardHeader><CardTitle>By product group</CardTitle><CardDescription>Revenue against estimated contribution {sample ? 'after marketing' : 'before ads'}. Select a group to filter the SKU table.</CardDescription></CardHeader>
