@@ -82,6 +82,8 @@ When the engine export arrives, normalize it to one GBP row per Shopify order re
 
 Run `python3 scripts/check-engine-export.py PRIVATE_SHOPIFY_BATCH ENGINE_CSV PRIVATE_REPORT_JSON` to detect missing or duplicate order references, compare Shopify sales measures for shared orders and count missing engine costs. An engine order total must use the same period and sales measures to qualify for comparison. Keep source flags for actual versus estimated costs in the original export. Add allocation and campaign mapping only after confirming their definitions.
 
+For the Excel reconciliation workflow, `python3 scripts/pull-shopify-exceptions.py PRIVATE_RECONCILIATION_JSON` reports the size of the Shopify-only and order-total exception groups. To pull the source details with an authorized read-only Shopify Admin API app, set `SHOPIFY_RECON_SHOP` to its `.myshopify.com` domain and provide `SHOPIFY_RECON_ACCESS_TOKEN` through your local secret store. Run the same command with `--output PRIVATE_SHOPIFY_DETAIL_JSON`. The pull validates exact references, includes order status, original/current totals, line discounts, refunds and fulfilment, and keeps its output local. Review missing references and refund cutoff differences before updating the planner. Orders outside Shopify's standard access window require older-order access. Gateway fees and FIFO costs are separate inputs.
+
 ### Campaign spend on SKU profit
 
 In Reportslayer's Paid ads overview, set the exact SKU P&L period and export **All campaigns**. Run `python3 scripts/map-campaign-spend.py EXPORT_CSV FROM THROUGH ROUNDED_GBP_TOTAL PRIVATE_JSON` with the displayed GBP control total. The script checks the total and groups spend by named market and category, retaining shared and unclassified spend.
