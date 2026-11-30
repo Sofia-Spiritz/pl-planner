@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { categoryKey, usePlannerScope } from '@/lib/planner-scope'
-import { fmtDay, MARKETS, money, pct, type Provider, type SkuPl, type SkuRow } from '@/lib/data'
+import { fmtDay, MARKETS, money, pct, type CampaignSpend, type Provider, type SkuPl, type SkuRow } from '@/lib/data'
 
 const FIELDS = ['units', 'gross_sales', 'discounts', 'net_sales', 'shipping_income', 'product_cost', 'duty_freight', 'pick_pack', 'postage', 'payment_fees', 'ad_spend'] as const
 type Sum = Record<(typeof FIELDS)[number], number>
@@ -58,6 +58,51 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: s
   )
 }
 
+const CAMPAIGN_GROUPS = [['bags', 'Bags'], ['cases', 'Glasses cases'], ['card-holders', 'Card holders']] as const
+const campaignCurrency = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' })
+
+function CampaignContribution({ spend, rows, market }: { spend?: CampaignSpend; rows: SkuRow[]; market: string }) {
+  const markets = market ? [market] : [...new Set([...rows.map(row => row.market), ...(spend?.rows.flatMap(row => row.market ? [row.market] : []) ?? [])])]
+  return <Card>
+    <CardHeader>
+      <CardTitle>Campaign spend by market and category</CardTitle>
+      <CardDescription>Category contribution uses the current cost estimates and subtracts directly mapped campaign spend.</CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-3 overflow-x-auto">
+      {!spend ? <p className="text-sm text-muted-foreground">Campaign spend hasn’t been loaded for this period.</p> : <>
+        <p className="text-sm text-muted-foreground">{spend.source} · {spend.campaigns} campaigns · {campaignCurrency.format(spend.total)} total across all markets.</p>
+        <Table>
+          <TableHeader><TableRow>
+            {['Market', 'Category', 'Est. before ads', 'Campaign spend', 'Est. after mapped ads'].map(label => <TableHead key={label}>{label}</TableHead>)}
+          </TableRow></TableHeader>
+          <TableBody>
+            {markets.flatMap(m => CAMPAIGN_GROUPS.map(([bucket, label]) => {
+              const sales = rows.filter(row => row.market === m && (categoryKey(row.collection) || row.collection) === label)
+              const ads = spend.rows.find(row => row.market === m && row.bucket === bucket)?.spend ?? 0
+              if (!sales.length && !ads) return null
+              const before = sales.reduce((sum, row) => sum + gross(row), 0)
+              return <TableRow key={m + bucket}>
+                <TableCell>{MARKETS[m] || m}</TableCell><TableCell>{label}</TableCell>
+                <TableCell>{sales.length ? campaignCurrency.format(before) : '–'}</TableCell>
+                <TableCell>{campaignCurrency.format(ads)}</TableCell>
+                <TableCell>{sales.length ? campaignCurrency.format(before - ads) : '–'}</TableCell>
+              </TableRow>
+            }))}
+            {spend.rows.filter(row => (!market || row.market === market || !row.market) && (row.bucket === 'shared' || row.bucket === 'unclassified')).map(row => (
+              <TableRow key={(row.market ?? '') + row.bucket}>
+                <TableCell>{row.market ? MARKETS[row.market] || row.market : 'No single market'}</TableCell>
+                <TableCell>{row.bucket === 'shared' ? 'Shared' : 'Unclassified'}</TableCell>
+                <TableCell>–</TableCell><TableCell>{campaignCurrency.format(row.spend)}</TableCell><TableCell>–</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">Shared and unclassified spend is shown separately and excluded from category contribution.</p>
+      </>}
+    </CardContent>
+  </Card>
+}
+
 export function SkusPage({ provider }: { provider: Provider }) {
   const [data, setData] = useState<SkuPl | null>(null)
   const { scope, change } = usePlannerScope()
@@ -91,6 +136,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
     if (!data?.rows?.length) return null
     const markets = [...new Set(data.rows.map((r) => r.market))].sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : 0))
     const inMarket = data.rows.filter((r) => !market || r.market === market)
+      .map(row => data.period?.sample ? row : { ...row, ad_spend: 0 })
     const byColl: Record<string, Sum> = {}
     for (const r of inMarket) add((byColl[r.collection] ||= zero()), r)
     const collections = Object.keys(byColl).sort((a, b) => revenue(byColl[b]) - revenue(byColl[a]))
@@ -126,6 +172,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
   if (!data?.period || !v || (scope.range && !selected)) return <div className="space-y-4">{periodSlider}<Card><CardContent className="text-sm text-muted-foreground">No SKU profit figures are available for this period.</CardContent></Card></div>
 
   const p = data.period, t = v.total, rev = revenue(t)
+  const sample = p.sample === true
   const notes = p.notes || {}
   const sortBy = (k: SortKey) => setSort(([cur, dir]) => (cur === k ? [k, dir === 1 ? -1 : 1] : [k, k === 'sku' ? 1 : -1]))
   const num = 'text-right tabular-nums'
@@ -138,7 +185,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
           {p.sample
             ? <><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Sample data</Badge>Invented products and figures for the demo. Signed in, this page shows the real week.</>
             : <><Badge className="mr-2">Real revenue</Badge><Badge variant="secondary" className="mr-2 bg-amber-100 text-amber-800">Estimated costs</Badge>
-              Whole estimate period from {fmtDay(p.from)} to {fmtDay(p.to, true)}. Shopify recorded the sales. This model estimates costs and allocates market ad spend by revenue share. Gift and missing unit costs may make the result too high. <a href="#evidence" className="font-medium text-primary underline">Open source evidence</a>.</>}
+              Whole estimate period from {fmtDay(p.from)} to {fmtDay(p.to, true)}. Shopify recorded the sales. SKU rows show contribution before ads. Gift and missing unit costs may make the result too high. <a href="#evidence" className="font-medium text-primary underline">Open source evidence</a>.</>}
         </CardContent>
       </Card>
 
@@ -154,12 +201,14 @@ export function SkusPage({ provider }: { provider: Provider }) {
         <Kpi label="Product cost" value={money(t.product_cost)} sub={pct(t.product_cost, rev) + ' of revenue'} />
         <Kpi label="Shipping and handling" value={money(t.duty_freight + t.pick_pack + t.postage)} sub={pct(t.duty_freight + t.pick_pack + t.postage, rev) + ' of revenue'} />
         <Kpi label="Payment fees" value={money(t.payment_fees)} sub={pct(t.payment_fees, rev) + ' of revenue'} />
-        <Kpi label="Marketing" value={money(t.ad_spend)} sub={pct(t.ad_spend, rev) + ' of revenue'} />
-        <Kpi label="Estimated contribution" value={money(profit(t))} sub={pct(profit(t), rev) + ' margin'} tone={profit(t) < 0 ? 'bad' : 'good'} />
+        {sample && <Kpi label="Marketing" value={money(t.ad_spend)} sub={pct(t.ad_spend, rev) + ' of revenue'} />}
+        <Kpi label={sample ? 'Estimated contribution' : 'Estimated contribution before ads'} value={money(profit(t))} sub={pct(profit(t), rev) + ' margin'} tone={profit(t) < 0 ? 'bad' : 'good'} />
       </div>
 
+      {!sample && <CampaignContribution spend={p.campaignSpend} rows={data.rows} market={market} />}
+
       <Card>
-        <CardHeader><CardTitle>By product group</CardTitle><CardDescription>Revenue against profit after marketing. Select a group to filter the table.</CardDescription></CardHeader>
+        <CardHeader><CardTitle>By product group</CardTitle><CardDescription>Revenue against estimated contribution {sample ? 'after marketing' : 'before ads'}. Select a group to filter the SKU table.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
           {v.collections.map((c) => {
             const s = v.byColl[c], r = revenue(s), pr = profit(s)
@@ -195,10 +244,10 @@ export function SkusPage({ provider }: { provider: Provider }) {
             <TableHeader>
               <TableRow>
                 <TableHead><button type="button" className="font-medium" onClick={() => sortBy('sku')}>SKU</button></TableHead>
-                {COLS.map(([k, label]) => (
+                {COLS.filter(([k]) => sample || k !== 'ads').map(([k, label]) => (
                   <TableHead key={k} className="text-right">
                     <button type="button" className="inline-flex items-center gap-1 font-medium" onClick={() => sortBy(k)}>
-                      {label}{sort[0] === k && (sort[1] === 1 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+                      {k === 'profit' && !sample ? 'Est. before ads' : label}{sort[0] === k && (sort[1] === 1 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
                     </button>
                   </TableHead>
                 ))}
@@ -212,7 +261,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
                 <TableCell className={num}>{money(t.product_cost)}</TableCell>
                 <TableCell className={num}>–</TableCell>
                 <TableCell className={num}>{money(otherCosts(t))}</TableCell>
-                <TableCell className={num}>{money(t.ad_spend)}</TableCell>
+                {sample && <TableCell className={num}>{money(t.ad_spend)}</TableCell>}
                 <TableCell className={num + (profit(t) < 0 ? ' text-destructive' : '')}>{money(profit(t))}</TableCell>
                 <TableCell className={num}>{pct(profit(t), rev)}</TableCell>
               </TableRow>
@@ -235,13 +284,13 @@ export function SkusPage({ provider }: { provider: Provider }) {
                       <TableCell className={num}>{money(l.product_cost)}</TableCell>
                       <TableCell className={num}>{l.units > 0 && l.product_cost > 0 ? '£' + (l.product_cost / l.units).toFixed(2) : '–'}</TableCell>
                       <TableCell className={num}>{money(otherCosts(l))}</TableCell>
-                      <TableCell className={num}>{money(l.ad_spend)}</TableCell>
+                      {sample && <TableCell className={num}>{money(l.ad_spend)}</TableCell>}
                       <TableCell className={num + (pr < 0 ? ' text-destructive' : '')}>{money(pr)}</TableCell>
                       <TableCell className={num}>{r > 0 ? pct(pr, r) : '–'}</TableCell>
                     </TableRow>
                     {isOpen && (
                       <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableCell colSpan={9} className="p-4">
+                        <TableCell colSpan={sample ? 9 : 8} className="p-4">
                           <div className="overflow-x-auto">
                             <table className="w-full max-w-3xl text-sm">
                               <thead>
@@ -252,7 +301,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
                                 </tr>
                               </thead>
                               <tbody>
-                                {BREAKDOWN.map(([label, fn, kind]) => (
+                                {BREAKDOWN.filter(([, , , key]) => sample || key !== 'ad_spend').map(([label, fn, kind]) => (
                                   <tr key={label} className={kind === 'total' ? 'border-t font-semibold' : ''}>
                                     <td className="py-1">{label}{kind === 'estimate' && <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">estimate</span>}</td>
                                     {Object.values(l.markets).map((s, i) => <td key={i} className={'py-1 ' + num}>{money(fn(s))}</td>)}
@@ -279,7 +328,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
           <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[11rem_1fr]">
             {([['Revenue', 'revenue'], ['Product cost', 'product_cost'], ['Which warehouse', 'three_pl'], ['Duty and freight', 'duty_freight'], ['Pick and pack', 'pick_pack'],
               ['Postage', 'postage'], ['Payment fees', 'payment_fees'], ['Marketing', 'ad_spend'], ['Cancelled and returned', 'cancelled']] as [string, string][])
-              .filter(([, k]) => notes[k]).map(([label, k]) => (
+              .filter(([, k]) => notes[k] && (sample || k !== 'ad_spend')).map(([label, k]) => (
                 <Fragment key={k}><dt className="font-medium">{label}</dt><dd className="text-muted-foreground">{notes[k]}</dd></Fragment>
               ))}
           </dl>

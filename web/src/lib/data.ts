@@ -30,8 +30,12 @@ export type SkuRow = {
   units: number; gross_sales: number; discounts: number; net_sales: number; shipping_income: number
   product_cost: number; duty_freight: number; pick_pack: number; postage: number; payment_fees: number; ad_spend: number
 }
+export type CampaignSpend = {
+  from: string; to: string; source: string; campaigns: number; total: number
+  rows: { market: string | null; bucket: 'bags' | 'cases' | 'card-holders' | 'shared' | 'unclassified'; spend: number }[]
+}
 export type SkuPl = {
-  period: { from: string; to: string; built_at?: string | null; notes?: Record<string, string>; sample?: boolean } | null
+  period: { from: string; to: string; built_at?: string | null; notes?: Record<string, string>; sample?: boolean; campaignSpend?: CampaignSpend } | null
   periods: { from: string; to: string }[]
   rows: SkuRow[]
 }
@@ -49,7 +53,10 @@ export const live: Provider = {
   mode: 'live',
   async skuPl(from) {
     const { data, error } = await sb.rpc('sku_pl_data', { p_from: from })
-    return error ? null : data
+    if (error || !data?.period) return error ? null : data
+    const { campaign_spend: campaignSpend, ...notes } = data.period.notes ?? {}
+    const period = data.period
+    return { ...data, period: { ...period, notes, campaignSpend: campaignSpend?.from === period.from && campaignSpend?.to === period.to ? campaignSpend : undefined } }
   },
   async funnel(from, to) {
     const { data, error } = await sb.rpc('funnel_data', { p_from: from, p_to: to })

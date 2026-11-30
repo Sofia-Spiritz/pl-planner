@@ -81,3 +81,9 @@ Run `python3 scripts/prepare-shopify-orders.py SHOPIFY_CSV CONTROLS_JSON PRIVATE
 When the engine export arrives, normalize it to one GBP row per Shopify order reference for the same reporting period. Use `order_ref`, `period_from`, `period_through`, `currency`, `net_sales_pence`, `tax_pence`, `shipping_pence`, `total_sales_pence`, `product_cost_pence`, `postage_pence`, `pick_pack_pence`, `payment_fees_pence`, and `duties_pence`. Confirm the reporting cutoff, tax and refund basis, and whether the export uses Shopify transaction dates or original order dates before interpreting variances. Keep absent amounts blank. A zero means the export reported zero.
 
 Run `python3 scripts/check-engine-export.py PRIVATE_SHOPIFY_BATCH ENGINE_CSV PRIVATE_REPORT_JSON` to detect missing or duplicate order references, compare Shopify sales measures for shared orders and count missing engine costs. An engine order total must use the same period and sales measures to qualify for comparison. Keep source flags for actual versus estimated costs in the original export. Add allocation and campaign mapping only after confirming their definitions.
+
+### Campaign spend on SKU profit
+
+In Reportslayer's Paid ads overview, set the exact SKU P&L period and export **All campaigns**. Run `python3 scripts/map-campaign-spend.py EXPORT_CSV FROM THROUGH ROUNDED_GBP_TOTAL PRIVATE_JSON` with the displayed GBP control total. The script checks the total and groups spend by named market and category, retaining shared and unclassified spend.
+
+Store the validated aggregate JSON at `sku_pl_meta.notes.campaign_spend` for the matching period in private Supabase. The existing allowlisted SKU P&L endpoint serves the aggregates. Keep campaign exports and financial data outside the repository. The page deducts mapped spend at market/category level and shows SKU contribution before ads.
