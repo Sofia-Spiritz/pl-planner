@@ -147,7 +147,7 @@ function SkuComparison({ rows, market, sample }: { rows: SkuRow[]; market: strin
       <CardTitle>Compare SKUs side by side</CardTitle>
       <CardDescription>
         Uses the selected SKU profit period and {market ? MARKETS[market] || market : 'all markets'}.
-        {sample ? ' Sample figures.' : ' Campaign spend is shown by category above.'}
+        {sample ? ' Sample figures.' : ' Campaign spend is shown by category further down this page.'}
       </CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
@@ -267,6 +267,7 @@ export function SkusPage({ provider }: { provider: Provider }) {
   return (
     <div className="space-y-4">
       {periodSlider}
+      <SkuComparison rows={data.rows} market={market} sample={sample} />
       <Card className="py-3">
         <CardContent className="px-4 text-sm text-muted-foreground">
           {p.sample
@@ -293,7 +294,6 @@ export function SkusPage({ provider }: { provider: Provider }) {
       </div>
 
       {!sample && <CampaignContribution spend={p.campaignSpend} rows={data.rows} market={market} />}
-      <SkuComparison rows={data.rows} market={market} sample={sample} />
 
       <Card>
         <CardHeader><CardTitle>By product group</CardTitle><CardDescription>Revenue against estimated contribution {sample ? 'after marketing' : 'before ads'}. Select a group to filter the SKU table.</CardDescription></CardHeader>
